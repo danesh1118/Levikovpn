@@ -213,8 +213,29 @@ jobs:
           ICON_CONFIG
           dart pub global run flutter_launcher_icons -f flutter_launcher_icons.yaml
 
+      - name: Configure permanent release signing
+        shell: bash
+        env:
+          LEVIKO_KEYSTORE_BASE64: ${{ secrets.LEVIKO_KEYSTORE_BASE64 }}
+          LEVIKO_KEYSTORE_PASSWORD: ${{ secrets.LEVIKO_KEYSTORE_PASSWORD }}
+          LEVIKO_KEY_ALIAS: ${{ secrets.LEVIKO_KEY_ALIAS }}
+          LEVIKO_KEY_PASSWORD: ${{ secrets.LEVIKO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${LEVIKO_KEYSTORE_BASE64:?Missing GitHub Secret LEVIKO_KEYSTORE_BASE64}"
+          : "${LEVIKO_KEYSTORE_PASSWORD:?Missing GitHub Secret LEVIKO_KEYSTORE_PASSWORD}"
+          : "${LEVIKO_KEY_ALIAS:?Missing GitHub Secret LEVIKO_KEY_ALIAS}"
+          : "${LEVIKO_KEY_PASSWORD:?Missing GitHub Secret LEVIKO_KEY_PASSWORD}"
+          mkdir -p android/app/keystore
+          printf '%s' "$LEVIKO_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/leviko-release.jks
+          test -s android/app/keystore/leviko-release.jks
+          export STORE_PASSWORD="$LEVIKO_KEYSTORE_PASSWORD"
+          export KEY_PASSWORD="$LEVIKO_KEY_PASSWORD"
+          export KEY_ALIAS="$LEVIKO_KEY_ALIAS"
+          python3 .github/scripts/configure_signing.py
+
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number "$((GITHUB_RUN_NUMBER + 100))"
 
       - name: Prepare APK
         run: cp build/app/outputs/flutter-apk/app-release.apk leviko-vpn.apk
