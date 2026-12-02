@@ -237,6 +237,33 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release --build-number "$((GITHUB_RUN_NUMBER + 100))"
 
+      - name: Verify APK uses the permanent release key
+        shell: bash
+        env:
+          LEVIKO_KEYSTORE_PASSWORD: ${{ secrets.LEVIKO_KEYSTORE_PASSWORD }}
+          LEVIKO_KEY_ALIAS: ${{ secrets.LEVIKO_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          KEYSTORE="android/app/keystore/leviko-release.jks"
+          test -s "$APK"
+          test -s "$KEYSTORE"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          APK_CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          KEY_CERT="$(keytool -list -v -keystore "$KEYSTORE" -storepass "$LEVIKO_KEYSTORE_PASSWORD" -alias "$LEVIKO_KEY_ALIAS" 2>/dev/null | sed -n 's/.*SHA256: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          if [ -z "$APK_CERT" ] || [ -z "$KEY_CERT" ]; then
+            echo "Could not read APK or keystore certificate fingerprint"
+            exit 1
+          fi
+          echo "APK certificate SHA-256: $APK_CERT"
+          echo "Keystore certificate SHA-256: $KEY_CERT"
+          if [ "$APK_CERT" != "$KEY_CERT" ]; then
+            echo "ERROR: APK was not signed with the configured permanent key"
+            exit 1
+          fi
+          echo "SUCCESS: APK signature matches the permanent keystore"
+
       - name: Prepare APK
         run: cp build/app/outputs/flutter-apk/app-release.apk leviko-vpn.apk
 
